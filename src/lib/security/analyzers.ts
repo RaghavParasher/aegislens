@@ -112,7 +112,11 @@ function analyzePhishingSurface(text: string): {
   let score = 5;
 
   const urls = Array.from(
-    new Set(text.match(/https?:\/\/[^\s"'<>)\]]+/gi) ?? [])
+    new Set(
+      (text.match(/https?:\/\/[^\s"'<>)\]]+/gi) ?? []).map((u) =>
+        u.replace(/[.,;:!?]+$/, "")
+      )
+    )
   );
 
   for (const rawUrl of urls) {
@@ -154,6 +158,8 @@ function analyzePhishingSurface(text: string): {
       continue;
     }
 
+    let addedIoc = false;
+
     if (hasNonAscii) {
       score += 38;
       findings.push({
@@ -166,6 +172,14 @@ function analyzePhishingSurface(text: string): {
           "Hostname contains non-ASCII or punycode characters that visually impersonate trusted Latin letters.",
         remediation: "Reject IDN lookalike domains and alert targeted employees."
       });
+      iocs.push({
+        type: "url",
+        rawPreview: rawUrl,
+        defanged: defangUrlOrDomain(rawUrl),
+        risk: "critical",
+        note: "Unicode / Punycode homograph domain"
+      });
+      addedIoc = true;
     }
 
     if (!isExactTrusted) {
@@ -200,23 +214,40 @@ function analyzePhishingSurface(text: string): {
           )}" closely mimics "${matchedBrand}" (normalized edit distance ${bestDist}).`,
           remediation: `Never enter credentials; verify logins only via official ${matchedBrand} bookmarks.`
         });
-        iocs.push({
-          type: "url",
-          rawPreview: rawUrl,
-          defanged: defangUrlOrDomain(rawUrl),
-          risk: "high",
-          note: `Impersonates ${matchedBrand}`
-        });
+        if (!addedIoc) {
+          iocs.push({
+            type: "url",
+            rawPreview: rawUrl,
+            defanged: defangUrlOrDomain(rawUrl),
+            risk: "high",
+            note: `Impersonates ${matchedBrand}`
+          });
+        }
       } else if (hasSuspiciousTld || isHttpPlain) {
         score += 18;
-        iocs.push({
-          type: "url",
-          rawPreview: rawUrl,
-          defanged: defangUrlOrDomain(rawUrl),
-          risk: "elevated",
-          note: hasSuspiciousTld ? "High-risk TLD" : "Unencrypted HTTP link"
+        findings.push({
+          id: `risk-url-${hostname}`,
+          title: hasSuspiciousTld
+            ? "High-Risk TLD Phishing Indicator"
+            : "Unencrypted HTTP Link",
+          severity: "elevated",
+          frameworkTag: "MITRE T1566.002",
+          evidence: defangUrlOrDomain(rawUrl),
+          explanation: hasSuspiciousTld
+            ? `Domain "${defangUrlOrDomain(hostname)}" uses a top-level domain frequently abused in phishing campaigns.`
+            : "Link transmits traffic over unencrypted HTTP rather than HTTPS.",
+          remediation: "Inspect destination domain reputation and block unverified links."
         });
-      } else {
+        if (!addedIoc) {
+          iocs.push({
+            type: "url",
+            rawPreview: rawUrl,
+            defanged: defangUrlOrDomain(rawUrl),
+            risk: "elevated",
+            note: hasSuspiciousTld ? "High-risk TLD" : "Unencrypted HTTP link"
+          });
+        }
+      } else if (!addedIoc) {
         iocs.push({
           type: "url",
           rawPreview: rawUrl,
@@ -225,7 +256,7 @@ function analyzePhishingSurface(text: string): {
           note: "External domain observed"
         });
       }
-    } else {
+    } else if (!addedIoc) {
       iocs.push({
         type: "url",
         rawPreview: rawUrl,
@@ -358,7 +389,7 @@ function analyzeSupplyChainSurface(text: string): {
   const iocs: DefangedIoc[] = [];
   let score = 5;
 
-  if (/(preinstall|postinstall|install)"\s*:\s*"[^"]*(curl|wget|powershell|bash|sh\b|nc\b|eval)/i.test(text)) {
+  if (/"(preinstall|postinstall|install)"\s*:\s*"[^"]*(curl|wget|powershell|bash|sh\b|nc\b|eval)/i.test(text)) {
     score += 48;
     findings.push({
       id: "lifecycle-rce",
@@ -377,8 +408,13 @@ function analyzeSupplyChainSurface(text: string): {
     const parsed = JSON.parse(text) as {
       dependencies?: Record<string, string>;
       devDependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
     };
-    deps = { ...(parsed.dependencies ?? {}), ...(parsed.devDependencies ?? {}) };
+    deps = {
+      ...(parsed.dependencies ?? {}),
+      ...(parsed.devDependencies ?? {}),
+      ...(parsed.optionalDependencies ?? {})
+    };
   } catch {
     // Fallback regex extraction if snippet is partial JSON
     const matches = Array.from(text.matchAll(/"([a-z0-9._-]+)"\s*:\s*"([^"]+)"/gi));
@@ -407,7 +443,8 @@ function analyzeSupplyChainSurface(text: string): {
     if (!TOP_NPM_PACKAGES.includes(pkg)) {
       for (const popular of TOP_NPM_PACKAGES) {
         const dist = levenshtein(pkg.toLowerCase(), popular);
-        if (dist > 0 && dist <= 2) {
+        const maxDist = popular.length >= 5 ? 2 : 1;
+        if (dist > 0 && dist <= maxDist) {
           score += 32;
           findings.push({
             id: `pkg-typo-${pkg}`,
@@ -431,7 +468,13 @@ function analyzeSupplyChainSurface(text: string): {
     }
   }
 
-  const urls = Array.from(new Set(text.match(/https?:\/\/[^\s"'<>]+/gi) ?? []));
+  const urls = Array.from(
+    new Set(
+      (text.match(/https?:\/\/[^\s"'<>]+/gi) ?? []).map((u) =>
+        u.replace(/[.,;:!?]+$/, "")
+      )
+    )
+  );
   for (const u of urls) {
     iocs.push({
       type: "url",
@@ -476,7 +519,7 @@ export function runStaticThreatScan(
       : ["Continue standard verification; no immediate threat indicators flagged."];
 
   return {
-    id: `scan-${Date.now().toString(36)}`,
+    id: `scan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     surface,
     timestamp: new Date().toISOString(),
     riskScore: result.score,

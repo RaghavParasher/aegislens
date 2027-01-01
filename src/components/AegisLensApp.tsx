@@ -43,6 +43,7 @@ export function AegisLensApp() {
   const [apiKey, setApiKey] = useState<string>("");
   const [showKeyBar, setShowKeyBar] = useState<boolean>(false);
   const [scanningAi, setScanningAi] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [copiedIocs, setCopiedIocs] = useState<boolean>(false);
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
 
@@ -62,6 +63,7 @@ export function AegisLensApp() {
     if (!text.trim()) return;
     const base = runStaticThreatScan(text, targetSurface);
     setCheckedSteps({});
+    setAiError(null);
     setReport(base);
 
     let finalReport = base;
@@ -71,8 +73,12 @@ export function AegisLensApp() {
         const opinion = await fetchGeminiSecondOpinion(text, targetSurface, apiKey);
         finalReport = { ...base, aiSecondOpinion: opinion };
         setReport(finalReport);
-      } catch {
-        // Static scan remains complete even if optional Gemini key fails
+      } catch (err) {
+        setAiError(
+          err instanceof Error
+            ? `Gemini second opinion unavailable (${err.message}); deterministic scan results remain active.`
+            : "Gemini second opinion unavailable; deterministic scan results remain active."
+        );
       } finally {
         setScanningAi(false);
       }
@@ -115,11 +121,15 @@ export function AegisLensApp() {
     reader.readAsText(file);
   }
 
-  function copyDefangedIocs() {
+  async function copyDefangedIocs() {
     const text = report.iocs.map((i) => `[${i.risk.toUpperCase()}] ${i.defanged}`).join("\n");
-    navigator.clipboard?.writeText(text || "No IOCs extracted");
-    setCopiedIocs(true);
-    setTimeout(() => setCopiedIocs(false), 1800);
+    try {
+      await navigator.clipboard?.writeText(text || "No IOCs extracted");
+      setCopiedIocs(true);
+      setTimeout(() => setCopiedIocs(false), 1800);
+    } catch {
+      // Clipboard API unavailable in restricted contexts
+    }
   }
 
   function exportSocReport() {
@@ -151,6 +161,7 @@ ${
 
 ## Remediation Checklist
 ${report.remediationChecklist.map((r) => `- [ ] ${r}`).join("\n")}
+${report.aiSecondOpinion ? `\n## AI Second Opinion\n${report.aiSecondOpinion}\n` : ""}
 `;
     const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -158,7 +169,7 @@ ${report.remediationChecklist.map((r) => `- [ ] ${r}`).join("\n")}
     a.href = url;
     a.download = `aegislens-report-${report.surface}.md`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (
@@ -342,16 +353,34 @@ ${report.remediationChecklist.map((r) => `- [ ] ${r}`).join("\n")}
           {/* Scan History */}
           {history.length > 0 && (
             <div className="rounded-3xl border border-slate-800/90 bg-[#0b111e] p-4 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-                <History className="h-4 w-4 text-cyan-400" />
-                Recent Scans ({history.length})
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
+                <span className="flex items-center gap-2">
+                  <History className="h-4 w-4 text-cyan-400" />
+                  Recent Scans ({history.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistory([]);
+                    try {
+                      window.localStorage.removeItem(HISTORY_KEY);
+                    } catch {}
+                  }}
+                  className="text-[11px] font-normal text-slate-400 hover:text-slate-200"
+                >
+                  Clear
+                </button>
               </div>
               <div className="space-y-1.5 max-h-40 overflow-y-auto">
                 {history.map((item) => (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setReport(item)}
+                    onClick={() => {
+                      setCheckedSteps({});
+                      setAiError(null);
+                      setReport(item);
+                    }}
                     className="w-full flex items-center justify-between rounded-xl border border-slate-800 bg-[#060a13] px-3 py-2 text-left text-xs hover:border-slate-700"
                   >
                     <span className="font-mono text-[11px] text-slate-300">
@@ -409,6 +438,12 @@ ${report.remediationChecklist.map((r) => `- [ ] ${r}`).join("\n")}
                   <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-3 text-left text-xs text-cyan-100">
                     <strong className="text-cyan-300">Gemini Second Opinion:</strong>{" "}
                     {report.aiSecondOpinion}
+                  </div>
+                )}
+
+                {aiError && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-left text-[11px] text-amber-200">
+                    {aiError}
                   </div>
                 )}
               </div>

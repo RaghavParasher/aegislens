@@ -1,6 +1,5 @@
-# AegisLens — Demo Video Script (2–3 Minutes)
+# AegisLens — Demo Walkthrough Script (2–3 Minutes)
 
-**Competition:** BeyondTomorrow Summit — Chapter 02 (Cybersecurity Track)  
 **Target Duration:** ~2 minutes 30 seconds
 
 ---
