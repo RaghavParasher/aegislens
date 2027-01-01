@@ -2,6 +2,7 @@
 
 **AegisLens** is a zero-backend, privacy-first Security Operations Center (SOC) workbench that inspects suspicious emails and URLs, LLM system/RAG prompts, and `package.json` dependency manifests directly inside the browser.
 
+> **Live App:** https://raghavparasher.github.io/aegislens/  
 > **Source Repository:** https://github.com/RaghavParasher/aegislens
 
 ---
