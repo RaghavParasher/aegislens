@@ -36,7 +36,7 @@ AegisLens unifies all three surfaces into a single deterministic, browser-local 
 - **Language:** TypeScript (strict mode)
 - **UI & Styling:** Tailwind CSS + `lucide-react` SOC iconography + custom SVG Threat Gauge
 - **Testing:** Native Node.js TypeScript test runner (`node --experimental-strip-types --test`)
-- **Deployment:** Static build (`out/`) ready for Netlify or any static CDN host (`netlify.toml` preconfigured with `publish = "out"`)
+- **Deployment:** Static export (`out/`) hosted on **GitHub Pages** (`https://raghavparasher.github.io/aegislens/`) or any static CDN host
 
 ---
 
